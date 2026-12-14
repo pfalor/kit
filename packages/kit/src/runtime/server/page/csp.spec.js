@@ -284,7 +284,7 @@ describe('CSPs in prod', () => {
 		);
 	});
 
-	test('adds nonce style-src-attr and style-src-elem and nonce + sha to script-src-elem if necessary', async () => {
+	test('adds nonce to style-src-elem and nonce + sha to script-src-elem if necessary', async () => {
 		const csp = new Csp(
 			{
 				mode: 'auto',
@@ -305,7 +305,7 @@ describe('CSPs in prod', () => {
 
 		const csp_header = csp.csp_provider.get_header();
 		assert.ok(csp_header.includes("script-src-elem 'self' 'nonce-"));
-		assert.ok(csp_header.includes("style-src-attr 'self' 'nonce-"));
+		assert.ok(csp_header.includes("style-src-attr 'self';"));
 		assert.ok(
 			csp_header.includes(
 				"style-src-elem 'self' 'sha256-9OlNO0DNEeaVzHL4RZwCLsBHA8WBQ8toBp/4F5XV2nc=' 'nonce-"
@@ -313,7 +313,7 @@ describe('CSPs in prod', () => {
 		);
 	});
 
-	test('adds hash to script-src-elem, style-src-attr and style-src-elem if necessary during prerendering', async () => {
+	test('adds hash to script-src-elem and style-src-elem if necessary during prerendering', async () => {
 		const csp = new Csp(
 			{
 				mode: 'auto',
@@ -338,16 +338,65 @@ describe('CSPs in prod', () => {
 				"script-src-elem 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='"
 			)
 		);
-		assert.ok(
-			csp_header.includes(
-				"style-src-attr 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='"
-			)
-		);
+		assert.ok(csp_header.includes("style-src-attr 'self';"));
 		assert.ok(
 			csp_header.includes(
 				"style-src-elem 'self' 'sha256-9OlNO0DNEeaVzHL4RZwCLsBHA8WBQ8toBp/4F5XV2nc=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='"
 			)
 		);
+	});
+
+	test('does not add style sources to style-src-attr', async () => {
+		for (const mode of /** @type {const} */ (['nonce', 'hash'])) {
+			const csp = new Csp(
+				{
+					mode,
+					directives: {
+						'style-src': ['self', 'unsafe-inline'],
+						'style-src-attr': ['self']
+					},
+					reportOnly: {
+						'style-src-attr': ['self'],
+						'report-uri': ['/']
+					}
+				},
+				{
+					prerender: false
+				}
+			);
+
+			await csp.add_style('div { color: red }');
+
+			// nonces never match `style` attributes, and the hash of a `<style>` element would
+			// only ever allow a `style` attribute with the same text, so neither is added
+			assert.equal(csp.style_needs_nonce, false);
+			assert.equal(
+				csp.csp_provider.get_header(),
+				"style-src 'self' 'unsafe-inline'; style-src-attr 'self'"
+			);
+			assert.equal(csp.report_only_provider.get_header(), "style-src-attr 'self'; report-uri /");
+		}
+	});
+
+	test('style-src-elem falls back to the sources added to style-src', async () => {
+		const csp = new Csp(
+			{
+				mode: 'nonce',
+				directives: {
+					'style-src': ['self']
+				},
+				reportOnly: {}
+			},
+			{
+				prerender: false
+			}
+		);
+
+		await csp.add_style('div { color: red }');
+
+		// browsers check `<style>` elements against `style-src` when `style-src-elem` is absent
+		assert.equal(csp.style_needs_nonce, true);
+		assert.equal(csp.csp_provider.get_header(), `style-src 'self' 'nonce-${csp.nonce}'`);
 	});
 
 	test('uses hashes when prerendering', async () => {

@@ -56,9 +56,6 @@ class BaseProvider {
 	#style_src_needs_csp;
 
 	/** @type {boolean} */
-	#style_src_attr_needs_csp;
-
-	/** @type {boolean} */
 	#style_src_elem_needs_csp;
 
 	/** @type {import('types').CspDirectives} */
@@ -72,9 +69,6 @@ class BaseProvider {
 
 	/** @type {Set<import('types').Csp.Source>} */
 	#style_src = new Set();
-
-	/** @type {Set<import('types').Csp.Source>} */
-	#style_src_attr = new Set();
 
 	/** @type {Set<import('types').Csp.Source>} */
 	#style_src_elem = new Set();
@@ -153,15 +147,14 @@ class BaseProvider {
 		this.#script_src_needs_csp = script_needs_csp(effective_script_src);
 		this.#script_src_elem_needs_csp = script_needs_csp(script_src_elem);
 		this.#style_src_needs_csp = style_needs_csp(effective_style_src);
-		this.#style_src_attr_needs_csp = style_needs_csp(style_src_attr);
 		this.#style_src_elem_needs_csp = style_needs_csp(style_src_elem);
 
 		this.script_needs_csp = this.#script_src_needs_csp || this.#script_src_elem_needs_csp;
+		// `style-src-attr` only governs `style` attributes, which nonces never match and which
+		// SvelteKit never hashes, so only `style-src` and `style-src-elem` decide whether the
+		// `<style>` elements SvelteKit renders need a nonce or hash
 		this.style_needs_csp =
-			!__SVELTEKIT_DEV__ &&
-			(this.#style_src_needs_csp ||
-				this.#style_src_attr_needs_csp ||
-				this.#style_src_elem_needs_csp);
+			!__SVELTEKIT_DEV__ && (this.#style_src_needs_csp || this.#style_src_elem_needs_csp);
 
 		this.script_needs_nonce = this.script_needs_csp && !this.#use_hashes;
 		this.style_needs_nonce = this.style_needs_csp && !this.#use_hashes;
@@ -185,10 +178,6 @@ class BaseProvider {
 
 		if (this.#style_src_needs_csp) {
 			this.#style_src.add(source);
-		}
-
-		if (this.#style_src_attr_needs_csp) {
-			this.#style_src_attr.add(source);
 		}
 
 		if (this.#style_src_elem_needs_csp) {
@@ -225,7 +214,7 @@ class BaseProvider {
 		const directives = { ...this.#directives };
 
 		/**
-		 * @template {'style-src' | 'style-src-attr' | 'style-src-elem' | 'script-src' | 'script-src-elem'} K
+		 * @template {'style-src' | 'style-src-elem' | 'script-src' | 'script-src-elem'} K
 		 * @param {K} key
 		 * @param {Set<import('types').Csp.Source>} sources
 		 * @param {import('types').CspDirectives[K]} [base]
@@ -244,7 +233,6 @@ class BaseProvider {
 			this.#style_src,
 			directives['style-src'] || directives['default-src']
 		);
-		merge_sources('style-src-attr', this.#style_src_attr, directives['style-src-attr']);
 		merge_sources('style-src-elem', this.#style_src_elem, directives['style-src-elem']);
 		merge_sources(
 			'script-src',
